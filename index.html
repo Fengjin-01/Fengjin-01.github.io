@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#05070c">
 <meta name="description" content="Fengjin_ 的个人小站 —— 夜猫子 / 实用工具爱好者 / 星野厨">
 <title>Fengjin_ · What about me</title>
+<link rel="preload" as="image" href="images/bg.jpg">
+<link rel="preload" as="image" href="images/xingye.png">
 <style>
   :root {
     --text-main: #ffffff;
@@ -187,10 +189,41 @@
     .reveal.in { animation: none; }
     .cursor-glow { display: none; }
   }
+
+  /* ---------- 开屏 ---------- */
+  body.splash-on { overflow: hidden; }
+  .splash { position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center;
+    --accent: #8f4c72;
+    --warm: #8d7ae0;
+    background:
+      radial-gradient(900px 640px at 50% 30%, #f2e2ec 0%, rgba(240,226,240,.85) 40%, rgba(240,226,240,0) 70%),
+      linear-gradient(160deg, #e8d6e4 0%, #dfd2e9 45%, #d3d0ec 100%);
+    transition: opacity .7s ease, visibility .7s ease;
+    animation: splashFailSafe 0s linear 18s forwards; }
+  .splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
+  .splash-inner { position: relative; text-align: center; width: min(320px, 78vw); }
+  .splash-kicker { margin: 0 0 10px; font-family: ui-monospace, Consolas, "Cascadia Code", monospace;
+    font-size: 12px; letter-spacing: 2px; color: var(--accent); }
+  .splash-art { display: block; margin: 0 auto 20px; height: min(48vh, 200px); width: auto; max-width: 78%;
+    image-rendering: pixelated; filter: drop-shadow(0 8px 18px rgba(120,90,120,.22)); }
+  .splash-track { height: 3px; border-radius: 99px; background: rgba(150,105,145,.20); overflow: hidden; }
+  .splash-track i { display: block; height: 100%; width: 0%; border-radius: inherit;
+    background: linear-gradient(90deg, #e982b0, #ab86e8); transition: width .25s ease; }
+  .splash-pct { margin: 10px 0 0; font-size: 12px; color: #65587b; letter-spacing: .5px; }
+  @keyframes splashFailSafe { to { opacity: 0; visibility: hidden; } }
 </style>
-<noscript><style>.reveal { opacity: 1; }</style></noscript>
+<noscript><style>.reveal { opacity: 1; } #splash { display: none; } body.splash-on { overflow: auto; }</style></noscript>
 </head>
-<body>
+<body class="splash-on">
+  <div id="splash" class="splash" role="status" aria-label="页面加载中">
+    <div class="splash-inner">
+      <p class="splash-kicker">~ $ loading</p>
+      <img class="splash-art" src="images/xingye.png" alt="小星野">
+      <div class="splash-track"><i id="splashBar"></i></div>
+      <p class="splash-pct"><span id="splashPct">0%</span> · 图片加载中喵…</p>
+    </div>
+  </div>
+
   <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
   <div class="progress" aria-hidden="true"></div>
@@ -262,8 +295,44 @@
   <button id="toTop" type="button" aria-label="回到顶部">↑</button>
 
   <script>
-  (function () {
+  (function (){
     "use strict";
+
+    // ---------- 开屏：等图片真正加载 + 解码完成后再退场 ----------
+    var splash = document.getElementById("splash");
+    var splashBar = document.getElementById("splashBar");
+    var splashPct = document.getElementById("splashPct");
+    var pictureList = ["images/bg.jpg", "images/xingye.png"];   // 页面用到的图片（CSS 背景 + 开屏小星野）
+    var loadedCount = 0;
+
+    function splashProgress() {
+      var pct = pictureList.length ? Math.round(loadedCount / pictureList.length * 100) : 100;
+      if (splashBar) splashBar.style.width = pct + "%";
+      if (splashPct) splashPct.textContent = pct + "%";
+    }
+    splashProgress();
+
+    var pictureJobs = pictureList.map(function (src) {
+      return new Promise(function (resolve) {
+        var im = new Image();
+        function finish() { loadedCount++; splashProgress(); resolve(); }
+        im.onload = function () {
+          // decode 成功 = 这张图已经解码、可以真的画出来了
+          if (im.decode) im.decode().then(finish, finish); else finish();
+        };
+        im.onerror = finish;   // 图片挂了也别卡死在开屏
+        im.src = src;
+      });
+    });
+
+    var minSplash = new Promise(function (resolve) { setTimeout(resolve, 500); });    // 至少露个脸
+    var maxSplash = new Promise(function (resolve) { setTimeout(resolve, 8000); });   // 8 秒兜底
+
+    Promise.race([Promise.all(pictureJobs.concat([minSplash])), maxSplash]).then(function () {
+      if (splash) splash.classList.add("done");
+      document.body.classList.remove("splash-on");
+      setTimeout(function () { if (splash && splash.parentNode) splash.parentNode.removeChild(splash); }, 800);
+    });
 
     // 每个玻璃卡片插入一个跟随鼠标的高光层
     document.querySelectorAll(".glass").forEach(function (card) {
