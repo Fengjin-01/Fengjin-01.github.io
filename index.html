@@ -210,6 +210,8 @@
   .splash-track i { display: block; height: 100%; width: 0%; border-radius: inherit;
     background: linear-gradient(90deg, #e982b0, #ab86e8); transition: width .25s ease; }
   .splash-pct { margin: 10px 0 0; font-size: 12px; color: #65587b; letter-spacing: .5px; }
+  .splash-slow { margin: 12px 0 0; font-size: 12px; color: #7a5f7a; cursor: pointer; }
+  .splash-slow u { text-underline-offset: 2px; }
   @keyframes splashFailSafe { to { opacity: 0; visibility: hidden; } }
 </style>
 <noscript><style>.reveal { opacity: 1; } #splash { display: none; } body.splash-on { overflow: auto; }</style></noscript>
@@ -221,6 +223,7 @@
       <img class="splash-art" src="images/xingye.png" alt="小星野">
       <div class="splash-track"><i id="splashBar"></i></div>
       <p class="splash-pct"><span id="splashPct">0%</span> · 图片加载中喵…</p>
+      <p class="splash-slow" id="splashSlow" hidden>有点慢… 再等等喵　<u>点这里跳过</u></p>
     </div>
   </div>
 
@@ -315,24 +318,37 @@
     var pictureJobs = pictureList.map(function (src) {
       return new Promise(function (resolve) {
         var im = new Image();
-        function finish() { loadedCount++; splashProgress(); resolve(); }
-        im.onload = function () {
+        var done = false, decoding = false;
+        function finish() { if (done) return; done = true; loadedCount++; splashProgress(); resolve(); }
+        function loaded() {
+          if (done || decoding) return;
+          decoding = true;
           // decode 成功 = 这张图已经解码、可以真的画出来了
           if (im.decode) im.decode().then(finish, finish); else finish();
-        };
+        }
+        im.onload = loaded;
         im.onerror = finish;   // 图片挂了也别卡死在开屏
         im.src = src;
+        if (im.complete && im.naturalWidth) loaded();   // 已在缓存里：onload 可能来不及等
       });
     });
 
     var minSplash = new Promise(function (resolve) { setTimeout(resolve, 500); });    // 至少露个脸
-    var maxSplash = new Promise(function (resolve) { setTimeout(resolve, 8000); });   // 8 秒兜底
 
-    Promise.race([Promise.all(pictureJobs.concat([minSplash])), maxSplash]).then(function () {
-      if (splash) splash.classList.add("done");
+    function leaveSplash() {
+      if (!splash || splash.classList.contains("done")) return;
+      splash.classList.add("done");
       document.body.classList.remove("splash-on");
       setTimeout(function () { if (splash && splash.parentNode) splash.parentNode.removeChild(splash); }, 800);
-    });
+    }
+
+    // 没有超时了：必须等所有图片 onload + decode 完成才走
+    Promise.all(pictureJobs.concat([minSplash])).then(leaveSplash);
+
+    // 等太久只提示，不自动走；点一下才跳过
+    var splashSlow = document.getElementById("splashSlow");
+    setTimeout(function () { if (splashSlow && !splash.classList.contains("done")) splashSlow.hidden = false; }, 5000);
+    splashSlow.addEventListener("click", leaveSplash);
 
     // 每个玻璃卡片插入一个跟随鼠标的高光层
     document.querySelectorAll(".glass").forEach(function (card) {
