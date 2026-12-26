@@ -28,8 +28,11 @@
     overflow-x: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
     color: var(--text-main);
-    background: #05070c url("images/bg.jpg") center / cover no-repeat fixed;
+    background: #05070c;
   }
+
+  /* 背景改成真正的 <img> 元素：开屏等的就是它，decode 完画好了才淡出 */
+  .bg { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; pointer-events: none; }
 
   body::before {
     content: "";
@@ -217,6 +220,7 @@
 <noscript><style>.reveal { opacity: 1; } #splash { display: none; } body.splash-on { overflow: auto; }</style></noscript>
 </head>
 <body class="splash-on">
+  <img class="bg" src="images/bg.jpg" alt="" aria-hidden="true" fetchpriority="high">
   <div id="splash" class="splash" role="status" aria-label="页面加载中">
     <div class="splash-inner">
       <p class="splash-kicker">~ $ loading</p>
@@ -305,31 +309,37 @@
     var splash = document.getElementById("splash");
     var splashBar = document.getElementById("splashBar");
     var splashPct = document.getElementById("splashPct");
-    var pictureList = ["images/bg.jpg", "images/xingye.png"];   // 页面用到的图片（CSS 背景 + 开屏小星野）
+    // 要等的就是页面里真正会被画出来的两个 <img>：背景星野 + 开屏小星野
+    var pictureEls = [document.querySelector("img.bg"), document.querySelector(".splash-art")].filter(Boolean);
     var loadedCount = 0;
 
     function splashProgress() {
-      var pct = pictureList.length ? Math.round(loadedCount / pictureList.length * 100) : 100;
+      var pct = pictureEls.length ? Math.round(loadedCount / pictureEls.length * 100) : 100;
       if (splashBar) splashBar.style.width = pct + "%";
       if (splashPct) splashPct.textContent = pct + "%";
     }
     splashProgress();
 
-    var pictureJobs = pictureList.map(function (src) {
+    var pictureJobs = pictureEls.map(function (im) {
       return new Promise(function (resolve) {
-        var im = new Image();
         var done = false, decoding = false;
         function finish() { if (done) return; done = true; loadedCount++; splashProgress(); resolve(); }
         function loaded() {
           if (done || decoding) return;
           decoding = true;
           // decode 成功 = 这张图已经解码、可以真的画出来了
-          if (im.decode) im.decode().then(finish, finish); else finish();
+          if (im.decode) {
+            im.decode().then(finish, finish);
+            // 极端情况 decode() 不返回：图片其实已经下载完，最多再等 1.5s 也放行
+            setTimeout(finish, 1500);
+          } else finish();
         }
-        im.onload = loaded;
-        im.onerror = finish;   // 图片挂了也别卡死在开屏
-        im.src = src;
-        if (im.complete && im.naturalWidth) loaded();   // 已在缓存里：onload 可能来不及等
+        if (im.complete) {
+          if (im.naturalWidth) loaded(); else finish();   // 已加载完 / 已失败
+        } else {
+          im.addEventListener("load", loaded, { once: true });
+          im.addEventListener("error", finish, { once: true });
+        }
       });
     });
 
@@ -343,7 +353,10 @@
     }
 
     // 没有超时了：必须等所有图片 onload + decode 完成才走
-    Promise.all(pictureJobs.concat([minSplash])).then(leaveSplash);
+    // 再多等两帧，让解码好的背景真正画到屏幕上，开屏淡出时不会再「卡一下」
+    Promise.all(pictureJobs.concat([minSplash])).then(function () {
+      requestAnimationFrame(function () { requestAnimationFrame(leaveSplash); });
+    });
 
     // 等太久只提示，不自动走；点一下才跳过
     var splashSlow = document.getElementById("splashSlow");
